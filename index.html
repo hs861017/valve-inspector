@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0c4a6e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="밸브점검">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <title>밸브 점검 시스템</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "맑은 고딕", sans-serif;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #f1f5f9;
+      color: #1e293b;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    #header {
+      background: linear-gradient(135deg, #0c4a6e 0%, #075985 100%);
+      color: white;
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+      z-index: 1000;
+    }
+    #header h1 { font-size: 17px; font-weight: 600; }
+    #header .stats { font-size: 12px; opacity: 0.9; margin-top: 2px; }
+    .header-btn {
+      background: rgba(255,255,255,0.2);
+      color: white;
+      border: 1px solid rgba(255,255,255,0.3);
+      padding: 6px 12px;
+      font-size: 12px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .header-btn:active { background: rgba(255,255,255,0.3); }
+    #map { flex: 1; width: 100%; }
+    .valve-marker {
+      background: white;
+      border: 3px solid #0c4a6e;
+      border-radius: 50%;
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+    }
+    .valve-marker.normal  { border-color: #22c55e; }
+    .valve-marker.warning { border-color: #f59e0b; }
+    .valve-marker.danger  { border-color: #ef4444; }
+    .valve-marker.leak    { border-color: #3b82f6; }
+    .valve-marker.has-photo::after {
+      content: '📷';
+      position: absolute;
+      top: -8px;
+      right: -8px;
+      background: #0c4a6e;
+      color: white;
+      border-radius: 50%;
+      width: 18px;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      border: 2px solid white;
+    }
+    .user-marker {
+      background: #3b82f6;
+      border: 3px solid white;
+      border-radius: 50%;
+      width: 18px;
+      height: 18px;
+      box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.3);
+    }
+    /* 모달 */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      z-index: 2000;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .modal-bg.show { display: flex; }
+    .modal {
+      background: white;
+      width: 100%;
+      max-width: 500px;
+      max-height: 92vh;
+      border-radius: 20px 20px 0 0;
+      padding: 20px;
+      overflow-y: auto;
+      animation: slideUp 0.3s ease;
+    }
+    @keyframes slideUp {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+    .modal-handle {
+      width: 40px;
+      height: 4px;
+      background: #cbd5e1;
+      border-radius: 2px;
+      margin: 0 auto 16px;
+    }
+    .modal h2 {
+      font-size: 18px;
+      margin-bottom: 4px;
+      color: #0c4a6e;
+    }
+    .modal .subtitle {
+      font-size: 13px;
+      color: #64748b;
+      margin-bottom: 16px;
+    }
+    .info-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 16px;
+      background: #f8fafc;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .info-grid .label { color: #64748b; }
+    .info-grid .value { font-weight: 500; }
+    .field-group { margin-bottom: 14px; }
+    .field-group label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 6px;
+      color: #334155;
+    }
+    .status-buttons {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .status-btn {
+      padding: 10px;
+      border: 2px solid #e2e8f0;
+      background: white;
+      border-radius: 8px;
+      font-size: 13px;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s;
+    }
+    .status-btn:active { transform: scale(0.97); }
+    .status-btn.selected {
+      border-color: currentColor;
+      color: white;
+    }
+    .status-btn[data-status="normal"].selected  { background: #22c55e; border-color: #22c55e; }
+    .status-btn[data-status="warning"].selected { background: #f59e0b; border-color: #f59e0b; }
+    .status-btn[data-status="danger"].selected  { background: #ef4444; border-color: #ef4444; }
+    .status-btn[data-status="leak"].selected    { background: #3b82f6; border-color: #3b82f6; }
+    textarea {
+      width: 100%;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 14px;
+      font-family: inherit;
+      resize: vertical;
+      min-height: 70px;
+    }
+    input[type="text"] {
+      width: 100%;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 14px;
+    }
+    .photo-area {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .photo-thumb {
+      aspect-ratio: 1;
+      background: #f1f5f9;
+      border: 2px dashed #cbd5e1;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 24px;
+      color: #94a3b8;
+      position: relative;
+      overflow: hidden;
+    }
+    .photo-thumb.has-image {
+      border-style: solid;
+      border-color: #0c4a6e;
+    }
+    .photo-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .photo-thumb .remove {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      background: rgba(0,0,0,0.6);
+      color: white;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+    }
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 20px;
+    }
+    .btn {
+      flex: 1;
+      padding: 14px;
+      border: none;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 500;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .btn-primary {
+      background: #0c4a6e;
+      color: white;
+    }
+    .btn-primary:active { background: #075985; }
+    .btn-secondary {
+      background: #e2e8f0;
+      color: #334155;
+    }
+    .btn-secondary:active { background: #cbd5e1; }
+    .btn-danger {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+    /* 점검 이력 화면 */
+    .history-item {
+      background: #f8fafc;
+      border-left: 4px solid #cbd5e1;
+      padding: 12px;
+      border-radius: 8px;
+      margin-bottom: 10px;
+    }
+    .history-item.normal  { border-left-color: #22c55e; }
+    .history-item.warning { border-left-color: #f59e0b; }
+    .history-item.danger  { border-left-color: #ef4444; }
+    .history-item.leak    { border-left-color: #3b82f6; }
+    .history-item .hi-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .history-item .hi-name { font-weight: 600; font-size: 14px; }
+    .history-item .hi-date { font-size: 11px; color: #64748b; }
+    .history-item .hi-status { font-size: 12px; margin-bottom: 4px; }
+    .history-item .hi-note { font-size: 12px; color: #475569; }
+    .history-item .hi-photos {
+      display: flex;
+      gap: 4px;
+      margin-top: 8px;
+    }
+    .history-item .hi-photos img {
+      width: 50px;
+      height: 50px;
+      object-fit: cover;
+      border-radius: 6px;
+    }
+    /* 토스트 */
+    #toast {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e293b;
+      color: white;
+      padding: 12px 20px;
+      border-radius: 24px;
+      font-size: 14px;
+      z-index: 3000;
+      opacity: 0;
+      transition: opacity 0.3s, bottom 0.3s;
+      pointer-events: none;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+    }
+    #toast.show { opacity: 1; bottom: 100px; }
+    /* 위치 버튼 */
+    #locateBtn {
+      position: absolute;
+      bottom: 20px;
+      right: 16px;
+      width: 48px;
+      height: 48px;
+      background: white;
+      border: none;
+      border-radius: 50%;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+      font-size: 22px;
+      cursor: pointer;
+      z-index: 999;
+    }
+    #locateBtn:active { background: #f1f5f9; }
+    /* 설치 안내 */
+    .install-hint {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      right: 16px;
+      background: #0c4a6e;
+      color: white;
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+      z-index: 100;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .install-hint button {
+      background: white;
+      color: #0c4a6e;
+      border: none;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .install-hint button.secondary {
+      background: transparent;
+      color: white;
+      border: 1px solid white;
+    }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <div>
+      <h1>🔧 인천 밸브 점검 시스템</h1>
+      <div class="stats" id="headerStats">점검 0건 · 동기화 대기 0건</div>
+    </div>
+    <button class="header-btn" id="menuBtn">메뉴</button>
+  </div>
+
+  <div id="map" style="position: relative;">
+    <button id="locateBtn" aria-label="내 위치">📍</button>
+  </div>
+
+  <!-- 점검 입력 모달 -->
+  <div class="modal-bg" id="inspectModal">
+    <div class="modal">
+      <div class="modal-handle"></div>
+      <h2 id="modalTitle">밸브 점검</h2>
+      <div class="subtitle" id="modalSubtitle"></div>
+
+      <div class="info-grid" id="modalInfo"></div>
+
+      <div class="field-group">
+        <label>점검 상태</label>
+        <div class="status-buttons" id="statusButtons"></div>
+      </div>
+
+      <div class="field-group">
+        <label>점검자</label>
+        <input type="text" id="inspectorInput" placeholder="이름 입력" />
+      </div>
+
+      <div class="field-group">
+        <label>사진 (최대 3장)</label>
+        <div class="photo-area" id="photoArea">
+          <div class="photo-thumb" data-idx="0">+</div>
+          <div class="photo-thumb" data-idx="1">+</div>
+          <div class="photo-thumb" data-idx="2">+</div>
+        </div>
+        <input type="file" id="photoInput" accept="image/*" capture="environment" style="display:none">
+      </div>
+
+      <div class="field-group">
+        <label>특이사항 / 메모</label>
+        <textarea id="noteInput" placeholder="발견된 이상이나 작업 내용을 입력하세요"></textarea>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-secondary" id="cancelBtn">취소</button>
+        <button class="btn btn-primary" id="saveBtn">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 메뉴 모달 -->
+  <div class="modal-bg" id="menuModal">
+    <div class="modal">
+      <div class="modal-handle"></div>
+      <h2>메뉴</h2>
+      <div class="subtitle">점검 데이터 관리 및 전송</div>
+
+      <div class="btn-row" style="flex-direction: column; gap: 8px;">
+        <button class="btn btn-primary" id="viewHistoryBtn">📋 점검 이력 보기</button>
+        <button class="btn btn-primary" id="exportBtn">📤 데이터 내보내기 (JSON)</button>
+        <button class="btn btn-primary" id="exportCsvBtn">📊 CSV로 내보내기</button>
+        <button class="btn btn-primary" id="sendEmailBtn">✉️ 이메일로 전송</button>
+        <button class="btn btn-secondary" id="closeMenuBtn">닫기</button>
+        <button class="btn btn-danger" id="clearBtn">🗑️ 모든 데이터 삭제</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 이력 모달 -->
+  <div class="modal-bg" id="historyModal">
+    <div class="modal">
+      <div class="modal-handle"></div>
+      <h2>점검 이력</h2>
+      <div class="subtitle" id="historyCount">전체 0건</div>
+      <div id="historyList"></div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" id="closeHistoryBtn">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <div id="installHint" class="install-hint">
+    <span>홈 화면에 앱처럼 설치</span>
+    <div style="display: flex; gap: 6px;">
+      <button id="installBtn">설치</button>
+      <button id="dismissBtn" class="secondary">나중에</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('service-worker.js').catch(()=>{});
+      });
+    }
+    let deferredPrompt;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('installHint').style.display = 'flex';
+    });
+    document.getElementById('installBtn').addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      document.getElementById('installHint').style.display = 'none';
+    });
+    document.getElementById('dismissBtn').addEventListener('click', () => {
+      document.getElementById('installHint').style.display = 'none';
+    });
+  </script>
+</body>
+</html>
